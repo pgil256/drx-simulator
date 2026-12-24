@@ -1,99 +1,73 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { cn } from './lib/utils';
+import { useMedia, WIDE } from './lib/useMedia';
+import { isRunning } from './sim/simulation';
 import { useSimTick } from './sim/useSimTick';
-import { useAppStore } from './store/useAppStore';
-import { BottomNav } from './ui/BottomNav';
-import { PageRouter } from './ui/pages/PageRouter';
+import { useAppStore, type Page } from './store/useAppStore';
+import { HelpPage } from './ui/HelpPage';
+import { StopButton } from './ui/MainButton';
+import { MovePage } from './ui/MovePage';
+import { PageNav } from './ui/PageNav';
+import { PullCard } from './ui/PullCard';
 import { TopBar } from './ui/TopBar';
+import { TreatmentAction, TreatmentPage } from './ui/TreatmentPage';
+import { Viewer } from './ui/Viewer';
 
-const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })));
+// For the screenshot scripts in web/scripts.
+(window as unknown as { store: typeof useAppStore }).store = useAppStore;
 
-if (typeof window !== 'undefined') {
-  (window as unknown as { store: typeof useAppStore }).store = useAppStore;
-}
+const PAGES: Record<Page, { label: string; Body: () => React.JSX.Element; Action: () => React.JSX.Element }> = {
+  treatment: { label: 'Treatment', Body: TreatmentPage, Action: TreatmentAction },
+  move: { label: 'Move', Body: MovePage, Action: StopButton },
+  help: { label: 'Help', Body: HelpPage, Action: StopButton },
+};
 
-function SceneFallback() {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center text-white/40 text-sm">
-      Loading 3D model…
-    </div>
-  );
-}
-
+/**
+ * On a phone everything but the main button scrolls, so the button is always in reach. On a wide
+ * screen the machine stays on the left and only the controls on the right scroll.
+ */
 export default function App() {
   useSimTick();
-
-  // On phones the controls live in a bottom sheet that overlays the scene
-  // so the 3D model can take the full viewport by default. On md+ screens
-  // the same <aside> renders as a fixed left sidebar (no sheet behavior).
-  const [sheetOpen, setSheetOpen] = useState(false);
-  const page = useAppStore((s) => s.ui.page);
-  const prevPageRef = useRef(page);
-  useEffect(() => {
-    // Tapping a different tab is a "show me this page" intent, so expand.
-    // The ref-based guard skips the initial render (and Strict-Mode double-
-    // invoke), only firing when the page actually changes.
-    if (prevPageRef.current === page) return;
-    prevPageRef.current = page;
-    setSheetOpen(true);
-  }, [page]);
+  const wide = useMedia(WIDE);
+  const page = useAppStore((s) => s.page);
+  const hasRun = useAppStore((s) => s.sim.run !== null);
+  const running = useAppStore((s) => isRunning(s.sim.phase));
+  const { label, Body, Action } = PAGES[page];
+  // On a phone the graph takes room the settings need, so it waits until there is something to show.
+  const showPull = page === 'treatment' && (wide || hasRun);
+  const hasAction = page !== 'help' || running;
 
   return (
-    <div className="dark w-screen h-dvh bg-black text-white flex flex-col">
-      <TopBar />
-      <div className="flex-1 flex min-h-0 relative">
-        <main className="flex-1 relative min-h-0 min-w-0">
-          <Suspense fallback={<SceneFallback />}>
-            <Scene />
-          </Suspense>
-        </main>
-
-        {sheetOpen && (
-          <button
-            type="button"
-            aria-label="Close controls"
-            onClick={() => setSheetOpen(false)}
-            className="md:hidden absolute inset-0 z-10 bg-black/40 backdrop-blur-[2px] transition-opacity"
-          />
-        )}
-
-        <aside
-          className={cn(
-            // Mobile: bottom sheet overlay
-            'absolute left-0 right-0 bottom-0 z-20 flex flex-col',
-            'bg-black/85 backdrop-blur-md border-t border-white/15',
-            'rounded-t-2xl shadow-[0_-12px_30px_rgba(0,0,0,0.5)]',
-            'transition-[height] duration-300 ease-out',
-            sheetOpen ? 'h-[72vh]' : 'h-10',
-            // Desktop: static side panel — reset all the sheet styling
-            'md:static md:order-first md:flex md:flex-col',
-            'md:w-96 md:shrink-0 md:h-auto md:max-h-none',
-            'md:rounded-none md:shadow-none md:border-t-0 md:border-r md:bg-black/40',
-          )}
-        >
-          <button
-            type="button"
-            onClick={() => setSheetOpen((v) => !v)}
-            aria-expanded={sheetOpen}
-            aria-label={sheetOpen ? 'Hide controls' : 'Show controls'}
+    <div className="flex h-dvh flex-col gap-3 overflow-hidden bg-linear-to-b from-ground-light to-ground p-3 wide:gap-4 wide:p-4 short:gap-2 short:p-2">
+      <TopBar>{wide && <PageNav inTopBar />}</TopBar>
+      <main className="flex min-h-0 flex-1 flex-col gap-3 wide:grid wide:grid-cols-[minmax(0,1fr)_22rem] wide:grid-rows-[minmax(0,1fr)_auto] wide:gap-x-4 wide:gap-y-0 xl:grid-cols-[minmax(0,1fr)_25rem] short:gap-x-2">
+        <div className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-3xl wide:contents">
+          <div
             className={cn(
-              'md:hidden shrink-0 h-10 w-full flex flex-col items-center justify-center gap-1',
-              'active:bg-white/5',
+              'flex shrink-0 flex-col gap-3 wide:row-span-2 wide:min-h-0 wide:gap-4 short:gap-2',
+              // The machine stays in sight while the sliders under it scroll.
+              page === 'move' && 'sticky top-0 z-10 wide:static',
             )}
           >
-            <span className="block w-10 h-1 rounded-full bg-white/40" aria-hidden />
-            {!sheetOpen && (
-              <span className="text-[10px] uppercase tracking-wider text-white/50 leading-none">
-                Controls
-              </span>
-            )}
-          </button>
-          <div className="flex-1 min-h-0 overflow-auto">
-            <PageRouter />
+            <Viewer />
+            {showPull && <PullCard />}
           </div>
-        </aside>
-      </div>
-      <BottomNav />
+          <section
+            aria-label={label}
+            className={cn(
+              'relative shrink-0 space-y-5 rounded-3xl bg-white p-4 [scrollbar-width:thin] wide:min-h-0 wide:overflow-y-auto wide:p-6 short:p-4',
+              hasAction ? 'wide:rounded-b-none' : 'wide:row-span-2',
+            )}
+          >
+            <Body />
+          </section>
+        </div>
+        {hasAction && (
+          <div className="shrink-0 rounded-3xl bg-white p-3 wide:rounded-t-none wide:border-t wide:border-divider wide:p-5 short:p-3">
+            <Action />
+          </div>
+        )}
+      </main>
+      {!wide && <PageNav inTopBar={false} />}
     </div>
   );
 }

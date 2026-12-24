@@ -7,20 +7,18 @@ import {
   BoxGeometry,
   Matrix4,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   Quaternion,
   Vector3,
 } from 'three';
 import type { Object3D } from 'three';
 import { useAppStore } from '../store/useAppStore';
+import { applyFinishes } from './materials';
 import { patientLateralDegToCadDeg } from './motionConventions';
 
-const PRESSURE_MAX_LBS = 80;
-const GLOW_MAX_INTENSITY = 0.8;
-const PULSE_HZ = 1.5;
-const PULSE_GLOW_AMPLITUDE = 0;
-const PULSE_AXIAL_AMPLITUDE_IN = 0.25;
+const PULL_MAX_LB = 80;
+const GLOW_COLOR = '#0169b0';
+const GLOW_MAX_INTENSITY = 0.9;
 
 const IN_TO_M = 0.0254;
 
@@ -108,6 +106,8 @@ export function DeviceModel() {
   const strapMatsRef = useRef<MeshStandardMaterial[]>([]);
 
   useEffect(() => {
+    applyFinishes(scene);
+
     axialRef.current = scene.getObjectByName('axial_slider') ?? null;
     lateralRef.current = scene.getObjectByName('lateral_pivot') ?? null;
     horizontalRef.current = scene.getObjectByName('horizontal_pivot') ?? null;
@@ -160,7 +160,7 @@ export function DeviceModel() {
     if (!gapCover) {
       gapCover = new Mesh(
         new BoxGeometry(1, 1, 1),
-        new MeshBasicMaterial({ color: '#050505' }),
+        new MeshStandardMaterial({ color: '#23282e', metalness: 0.3, roughness: 0.6 }),
       );
       gapCover.name = 'axial_gap_cover';
       gapCover.castShadow = true;
@@ -186,7 +186,7 @@ export function DeviceModel() {
       const src = mesh.material as MeshStandardMaterial;
       if (!src || !('emissive' in src)) return;
       const cloned = src.clone();
-      cloned.emissive.setRGB(1, 0, 0);
+      cloned.emissive.set(GLOW_COLOR);
       cloned.emissiveIntensity = 0;
       mesh.material = cloned;
       mats.push(cloned);
@@ -197,53 +197,40 @@ export function DeviceModel() {
     }
   }, [scene]);
 
-  useFrame((state) => {
-    const d = useAppStore.getState().device;
+  useFrame(() => {
+    const { machine, run } = useAppStore.getState().sim;
     if (axialRef.current) {
-      const jerkDelta = d.pulsing
-        ? Math.sin(state.clock.getElapsedTime() * 2 * Math.PI * PULSE_HZ) *
-          PULSE_AXIAL_AMPLITUDE_IN *
-          IN_TO_M
-        : 0;
-      const delta = d.axial.pos * IN_TO_M + jerkDelta;
-      const base = axialBasePosRef.current;
+      const delta = machine.axialIn * IN_TO_M;
       const axis = axialAxisRef.current;
-      axialRef.current.position.copy(base).addScaledVector(axis, delta);
+      axialRef.current.position.copy(axialBasePosRef.current).addScaledVector(axis, delta);
 
       if (axialGapCoverRef.current) {
-        const coverLength = Math.max(0.18, Math.abs(delta) + 0.32);
         axialGapCoverRef.current.position
           .copy(axialGapCoverBaseRef.current)
           .addScaledVector(axis, delta / 2);
-        axialGapCoverRef.current.scale.set(0.16, 0.08, coverLength);
+        axialGapCoverRef.current.scale.set(0.16, 0.08, delta + 0.32);
       }
     }
     if (lateralRef.current) {
       const motion = lateralMotionQuatRef.current.setFromAxisAngle(
         lateralAxisRef.current,
-        degToRad(patientLateralDegToCadDeg(d.lateral.pos)),
+        degToRad(patientLateralDegToCadDeg(machine.lateralDeg)),
       );
       lateralRef.current.quaternion.copy(lateralBaseQuatRef.current).premultiply(motion);
     }
     if (horizontalRef.current) {
-      // The horizontal UI value is the physical angle relative to parallel:
-      // negative values lower the base extension, positive values lift it.
+      // The horizontal value is the physical angle relative to parallel: negative values lower the
+      // base extension, positive values lift it.
       const motion = horizontalMotionQuatRef.current.setFromAxisAngle(
         horizontalAxisRef.current,
-        degToRad(-d.horizontal.pos),
+        degToRad(-machine.horizontalDeg),
       );
       horizontalRef.current.quaternion.copy(horizontalBaseQuatRef.current).premultiply(motion);
     }
 
-    const pressureGlow = (d.pressure.lbs / PRESSURE_MAX_LBS) * GLOW_MAX_INTENSITY;
-    const pulseT = d.pulsing
-      ? 0.5 + 0.5 * Math.sin(state.clock.getElapsedTime() * 2 * Math.PI * PULSE_HZ)
-      : 0;
-    const intensity = pressureGlow + pulseT * PULSE_GLOW_AMPLITUDE;
-    for (const mat of strapMatsRef.current) {
-      mat.emissive.setRGB(1, pulseT * 0.85, pulseT * 0.45);
-      mat.emissiveIntensity = intensity;
-    }
+    // The tray turns blue with the pull, so it can be seen as well as read.
+    const intensity = ((run?.pullLb ?? 0) / PULL_MAX_LB) * GLOW_MAX_INTENSITY;
+    for (const mat of strapMatsRef.current) mat.emissiveIntensity = intensity;
   });
 
   return <primitive object={scene} />;

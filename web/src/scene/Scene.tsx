@@ -1,59 +1,97 @@
 import { Canvas, useThree } from '@react-three/fiber';
-import { Bounds, OrbitControls } from '@react-three/drei';
+import { CameraControls, Environment, Lightformer } from '@react-three/drei';
 import { Suspense, useEffect, useRef } from 'react';
-import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
-import { DeviceModel } from './DeviceModel';
-import { ChairVariants } from './ChairVariants';
-import { CAMERA_PRESETS } from './cameraPresets';
+import { NeutralToneMapping } from 'three';
 import { useAppStore } from '../store/useAppStore';
+import {
+  CAMERA_PRESETS,
+  FIELD_OF_VIEW_DEG,
+  FLOOR_Y,
+  MACHINE_CENTRE,
+  cameraPosition,
+} from './cameraPresets';
+import { DeviceModel } from './DeviceModel';
 
-const SHOW_VARIANTS =
-  typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('variants');
+const smoothMoves = () => !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-function CameraRig({ controlsRef }: { controlsRef: React.RefObject<OrbitControlsImpl | null> }) {
-  const { camera } = useThree();
-  const presetId = useAppStore((s) => s.ui.cameraPreset);
-  const hasAppliedRef = useRef(false);
+function CameraRig() {
+  const controls = useRef<CameraControls>(null);
+  const placedFor = useRef<number | null>(null);
+  const movedByVisitor = useRef(false);
+  const view = useAppStore((s) => s.view);
+  const aspect = useThree((s) => s.size.width / Math.max(1, s.size.height));
 
   useEffect(() => {
-    // Skip first mount — let <Bounds> do the initial framing.
-    if (!hasAppliedRef.current) {
-      hasAppliedRef.current = true;
-      return;
-    }
-    const p = CAMERA_PRESETS.find((x) => x.id === presetId) ?? CAMERA_PRESETS[0];
-    camera.position.set(...p.position);
-    const controls = controlsRef.current;
-    if (controls) {
-      controls.target.set(...p.target);
-      controls.update();
-    } else {
-      camera.lookAt(...p.target);
-    }
-  }, [presetId, camera, controlsRef]);
+    // A new shape of picture must not take away a view the visitor has turned to; a button does.
+    const pressed = placedFor.current !== view.count;
+    if (!pressed && movedByVisitor.current) return;
+    const preset = CAMERA_PRESETS.find((p) => p.id === view.id) ?? CAMERA_PRESETS[0];
+    void controls.current?.setLookAt(
+      ...cameraPosition(preset, aspect),
+      ...MACHINE_CENTRE,
+      placedFor.current !== null && smoothMoves(),
+    );
+    placedFor.current = view.count;
+    movedByVisitor.current = false;
+  }, [view, aspect]);
 
-  return null;
+  return (
+    <CameraControls
+      ref={controls}
+      makeDefault
+      minDistance={1.2}
+      maxDistance={9}
+      maxPolarAngle={Math.PI / 2 - 0.02}
+      onControlStart={() => {
+        movedByVisitor.current = true;
+      }}
+    />
+  );
+}
+
+function Lights() {
+  return (
+    <>
+      <directionalLight
+        position={[1.6, 4.5, 2.2]}
+        intensity={1.5}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0003}
+        shadow-normalBias={0.015}
+        shadow-radius={5}
+      >
+        <orthographicCamera attach="shadow-camera" args={[-1.7, 1.7, 1.7, -1.7, 0.5, 9]} />
+      </directionalLight>
+      <directionalLight position={[-3, 2.5, -2]} intensity={0.35} />
+      {/* Drawn here rather than fetched, so the page needs nothing from other sites. */}
+      <Environment resolution={256} frames={1} environmentIntensity={0.95}>
+        <color attach="background" args={['#8fa1b3']} />
+        <Lightformer position={[0, 4, 0]} rotation-x={Math.PI / 2} scale={[5, 5, 1]} intensity={2} />
+        <Lightformer position={[4, 1.5, 2]} target={[0, 0.5, 0]} scale={[1.5, 4, 1]} intensity={3} />
+        <Lightformer position={[-4, 1.5, -1]} target={[0, 0.5, 0]} scale={[1.5, 4, 1]} intensity={1.2} />
+      </Environment>
+      <mesh rotation-x={-Math.PI / 2} position={[MACHINE_CENTRE[0], FLOOR_Y, 0]} receiveShadow>
+        <planeGeometry args={[8, 8]} />
+        <shadowMaterial color="#0b2239" opacity={0.22} />
+      </mesh>
+    </>
+  );
 }
 
 export function Scene() {
-  const controlsRef = useRef<OrbitControlsImpl | null>(null);
-
   return (
     <Canvas
-      camera={{ position: [2, 1.5, 2.5], fov: 45 }}
-      shadows
-      style={{ background: '#ffffff' }}
+      shadows="percentage"
+      dpr={[1, 2]}
+      gl={{ toneMapping: NeutralToneMapping }}
+      camera={{ fov: FIELD_OF_VIEW_DEG, near: 0.1, far: 40, position: [2, 1.6, 2.5] }}
+      aria-label="3D picture of the machine"
+      role="img"
     >
-      <Suspense fallback={null}>
-        <ambientLight intensity={0.6} />
-        <directionalLight position={[3, 5, 3]} intensity={0.9} castShadow color="#ffffff" />
-        <directionalLight position={[-3, 4, -2]} intensity={0.4} color="#ffffff" />
-        <Bounds fit clip observe margin={1.2}>
-          {SHOW_VARIANTS ? <ChairVariants /> : <DeviceModel />}
-        </Bounds>
-        <CameraRig controlsRef={controlsRef} />
-        <OrbitControls ref={controlsRef} makeDefault enableDamping dampingFactor={0.08} />
-      </Suspense>
+      <Lights />
+      <Suspense fallback={null}><DeviceModel /></Suspense>
+      <CameraRig />
     </Canvas>
   );
 }

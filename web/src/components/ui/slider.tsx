@@ -1,57 +1,36 @@
-import * as React from "react"
-import { Slider as SliderPrimitive } from "radix-ui"
+import { Slider as Primitive } from 'radix-ui';
 
-import { cn } from "@/lib/utils"
+type Props = {
+  label: string;
+  /** How the value is read out, for example "10 degrees left". */
+  valueText?: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  /** Fill the track from the low end; wrong for a value that goes both ways. */
+  filled?: boolean;
+  onChange: (value: number) => void;
+};
 
-function Slider({
-  className,
-  defaultValue,
-  value,
-  min = 0,
-  max = 100,
-  ...props
-}: React.ComponentProps<typeof SliderPrimitive.Root>) {
-  const _values = React.useMemo(
-    () =>
-      Array.isArray(value)
-        ? value
-        : Array.isArray(defaultValue)
-          ? defaultValue
-          : [min, max],
-    [value, defaultValue, min, max]
-  )
-
+export function Slider({ label, valueText, value, min, max, step, filled = true, onChange }: Props) {
   return (
-    <SliderPrimitive.Root
-      data-slot="slider"
-      defaultValue={defaultValue}
-      value={value}
+    <Primitive.Root
       min={min}
       max={max}
-      className={cn(
-        "relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-vertical:h-full data-vertical:min-h-40 data-vertical:w-auto data-vertical:flex-col",
-        className
-      )}
-      {...props}
+      step={step}
+      value={[value]}
+      onValueChange={([next]) => onChange(next)}
+      className="relative flex h-8 w-full touch-none items-center select-none"
     >
-      <SliderPrimitive.Track
-        data-slot="slider-track"
-        className="relative grow overflow-hidden rounded-full bg-muted data-horizontal:h-1 data-horizontal:w-full data-vertical:h-full data-vertical:w-1"
-      >
-        <SliderPrimitive.Range
-          data-slot="slider-range"
-          className="absolute bg-primary select-none data-horizontal:h-full data-vertical:w-full"
-        />
-      </SliderPrimitive.Track>
-      {Array.from({ length: _values.length }, (_, index) => (
-        <SliderPrimitive.Thumb
-          data-slot="slider-thumb"
-          key={index}
-          className="relative block size-3 shrink-0 rounded-full border border-ring bg-white ring-ring/50 transition-[color,box-shadow] select-none after:absolute after:-inset-2 hover:ring-3 focus-visible:ring-3 focus-visible:outline-hidden active:ring-3 disabled:pointer-events-none disabled:opacity-50"
-        />
-      ))}
-    </SliderPrimitive.Root>
-  )
+      <Primitive.Track className="relative h-2 grow overflow-hidden rounded-full bg-track">
+        {filled && <Primitive.Range className="absolute h-full bg-brand" />}
+      </Primitive.Track>
+      <Primitive.Thumb
+        aria-label={label}
+        aria-valuetext={valueText}
+        className="block size-6 rounded-full border-[3px] border-white bg-brand shadow-[0_1px_4px_rgba(11,34,57,0.4)]"
+      />
+    </Primitive.Root>
+  );
 }
-
-export { Slider }

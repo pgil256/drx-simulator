@@ -1,26 +1,14 @@
-import { useEffect, useRef } from 'react';
-import { ProtocolRunner } from './ProtocolRunner';
-import { SimulatedDevice } from './SimulatedDevice';
+import { useEffect } from 'react';
 import { useAppStore } from '../store/useAppStore';
 
-export const simDevice = new SimulatedDevice();
-export const protocolRunner = new ProtocolRunner(simDevice);
-
 export function useSimTick() {
-  const lastTimeRef = useRef<number | null>(null);
-
   useEffect(() => {
-    let rafId = 0;
-    const tick = (now: number) => {
-      if (lastTimeRef.current == null) lastTimeRef.current = now;
-      const wallDt = Math.min((now - lastTimeRef.current) / 1000, 0.1);
-      lastTimeRef.current = now;
-      const dt = wallDt * useAppStore.getState().session.timeScale;
-      simDevice.tick(dt);
-      protocolRunner.tick(dt);
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
+    let last: number | null = null;
+    let frame = requestAnimationFrame(function next(now) {
+      if (last !== null) useAppStore.getState().tick((now - last) / 1000);
+      last = now;
+      frame = requestAnimationFrame(next);
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 }
